@@ -30,7 +30,7 @@ Use either channel:
 - **GitHub Security Advisories** (preferred) — open a private report via the
   repository's **Security → Report a vulnerability** tab. This keeps the discussion
   private and lets us coordinate a fix and advisory in one place.
-- **Email** — `alexander.remniov@gmail.com`. If you want to encrypt, say so in a
+- **Email** — `security@doneright.dev`. If you want to encrypt, say so in a
   first plaintext message and we will exchange keys.
 
 Helpful details to include: affected version/tag, a description of the issue and its
