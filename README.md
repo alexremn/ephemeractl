@@ -15,6 +15,11 @@ ephemeractl is a self-hostable **GitHub Action**. On a pull request it queries
 [OpenCost](https://www.opencost.io/) for the **actual running cost so far** of that PR's
 Kubernetes preview environment, then posts and keeps updating a single sticky comment:
 
+![The sticky cost comment ephemeractl posts on a pull request](docs/pr-comment.png)
+
+<details>
+<summary>The comment's markdown</summary>
+
 ```markdown
 <!-- ephemeractl:cost-report -->
 ### Preview environment cost — PR #482
@@ -39,6 +44,8 @@ Kubernetes preview environment, then posts and keeps updating a single sticky co
 
 > 💸 Approximate **lower bound** from OpenCost on-demand list rates — excludes spot/RI/committed-use discounts; network egress is 0 unless the egress DaemonSet is enabled; leaked/unmounted PV and some load-balancer cost may be undercounted. Use for relative signal and trend, not invoice reconciliation.
 ```
+
+</details>
 
 The first line is the HTML marker `<!-- ephemeractl:cost-report -->`. ephemeractl finds it to
 update the existing comment in place instead of posting a new one on every push. The **By team**
