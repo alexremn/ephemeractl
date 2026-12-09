@@ -2,6 +2,8 @@
 
 > Actual running cost of every PR's preview environment, posted on the PR.
 
+[![release](https://img.shields.io/github/v/release/alexremn/ephemeractl?sort=semver&color=blue)](https://github.com/alexremn/ephemeractl/releases)
+[![Marketplace](https://img.shields.io/badge/marketplace-ephemeractl-blue?logo=github)](https://github.com/marketplace/actions/ephemeractl)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8.svg)](https://go.dev)
 [![status: v1](https://img.shields.io/badge/status-v1%20%C2%B7%20validate--first-brightgreen.svg)](docs/ROADMAP.md)
