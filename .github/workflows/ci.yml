@@ -1,10 +1,15 @@
-# Build, vet, lint, and race-test the Go module on every push to main and on PRs.
+# Build, vet, lint, and race-test the Go module on pull requests. main is not
+# re-tested: a pull request must be up to date with it before it can merge.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
