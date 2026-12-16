@@ -5,6 +5,10 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     groups:
+      security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
       minor-patch:
         update-types: [minor, patch]
     assignees: [alexremn]
@@ -16,6 +20,10 @@ updates:
   - package-ecosystem: gomod
     directory: /
     groups:
+      security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
       minor-patch:
         update-types: [minor, patch]
     assignees: [alexremn]
@@ -27,6 +35,9 @@ updates:
   - package-ecosystem: docker
     directory: /
     assignees: [alexremn]
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
     schedule:
       interval: weekly
     commit-message:
