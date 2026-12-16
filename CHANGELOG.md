@@ -9,6 +9,13 @@ Released versions are also available as auto-generated notes on the
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-16
+
+### Security
+- The action image is rebuilt with Go 1.27.5, which fixes denial-of-service
+  advisories in the Go standard library's `net/http` and `encoding/json`
+  (GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
 ## [1.0.1] - 2026-10-26
 
 ### Fixed
@@ -53,6 +60,7 @@ Released versions are also available as auto-generated notes on the
 - Distroless nonroot runtime image; multi-arch (amd64/arm64) with SLSA build
   provenance and SBOM attestations published on each release.
 
-[Unreleased]: https://github.com/alexremn/ephemeractl/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/alexremn/ephemeractl/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/alexremn/ephemeractl/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/alexremn/ephemeractl/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/alexremn/ephemeractl/releases/tag/v1.0.0
