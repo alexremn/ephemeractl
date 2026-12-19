@@ -39,9 +39,8 @@ Please do not include live secrets (tokens, kubeconfigs) in the report.
 
 ### Disclosure timeline
 
-- **Acknowledgement:** within **72 hours** of your report.
-- **Triage & severity assessment:** within **7 days**, with an initial assessment
-  shared with you.
+- **Acknowledgement and initial assessment:** as early as possible, **within a week**
+  of your report at the latest.
 - **Fix target:** for confirmed issues, a patched release within **90 days** of
   acknowledgement; sooner for high-severity issues, and as fast as practical for any
   actively exploited vulnerability.
