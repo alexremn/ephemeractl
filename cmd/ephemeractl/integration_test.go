@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,17 +19,18 @@ func TestRunEndToEndPostsCostComment(t *testing.T) {
 		if r.URL.Path != "/allocation" {
 			t.Errorf("OpenCost path = %q, want /allocation", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"code":200,"data":[{"checkout":{"name":"checkout","cpuCost":1.0,"ramCost":0.5}}]}`))
+		_, _ = w.Write([]byte(`{"code":200,"data":[{"482/checkout":{"cpuCost":1.0,"ramCost":0.5},"99/checkout":{"cpuCost":40}}]}`))
 	}))
 	defer opencost.Close()
 
-	var posted bool
+	var posted string
 	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issues/482/comments"):
 			_, _ = w.Write([]byte(`[]`)) // no existing comment → create path
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/issues/482/comments"):
-			posted = true
+			b, _ := io.ReadAll(r.Body)
+			posted = string(b)
 			_, _ = w.Write([]byte(`{"id":1,"html_url":"https://example.test/pr/482#c1"}`))
 		default:
 			t.Errorf("unexpected GitHub call %s %s", r.Method, r.URL.Path)
@@ -56,8 +58,8 @@ func TestRunEndToEndPostsCostComment(t *testing.T) {
 	if code := run(); code != 0 {
 		t.Fatalf("run() = %d, want 0", code)
 	}
-	if !posted {
-		t.Error("expected run() to POST a cost comment")
+	if !strings.Contains(posted, "| checkout | USD 1.50 |") {
+		t.Errorf("posted comment lacks the team row: %s", posted)
 	}
 	out, err := os.ReadFile(outPath)
 	if err != nil {

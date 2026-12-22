@@ -4,18 +4,19 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestFetchErrorsOnNon200(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
+		http.Error(w, "Invalid 'window' parameter: illegal window: 7x", http.StatusBadRequest)
 	}))
 	defer srv.Close()
 
-	_, err := New(srv.URL).Fetch(context.Background(), Query{Window: "1h", LabelKey: "k", LabelValue: "1"})
-	if err == nil {
-		t.Fatal("expected error on HTTP 500, got nil")
+	_, err := New(srv.URL).Fetch(context.Background(), Query{Window: "7x", LabelKey: "k", LabelValue: "1"})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 400") || !strings.Contains(err.Error(), "illegal window: 7x") {
+		t.Fatalf("error = %v, want the HTTP status and OpenCost's reason", err)
 	}
 }
 
@@ -34,13 +35,13 @@ func TestFetchErrorsOnMalformedJSON(t *testing.T) {
 func TestFetchErrorsOnBodyCode(t *testing.T) {
 	// OpenCost reports application errors as HTTP 200 with a non-200 body code.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":400,"data":null}`))
+		_, _ = w.Write([]byte(`{"code":400,"message":"bad aggregate","data":null}`))
 	}))
 	defer srv.Close()
 
 	_, err := New(srv.URL).Fetch(context.Background(), Query{Window: "1h", LabelKey: "k", LabelValue: "1"})
-	if err == nil {
-		t.Fatal("expected error on body-level code 400, got nil")
+	if err == nil || !strings.Contains(err.Error(), "bad aggregate") {
+		t.Fatalf("error = %v, want OpenCost's body-level message", err)
 	}
 }
 

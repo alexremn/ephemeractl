@@ -16,6 +16,9 @@ import (
 	"github.com/alexremn/ephemeractl/internal/render"
 )
 
+// runTimeout bounds one run; OpenCost can need minutes for a long window.
+const runTimeout = 5 * time.Minute
+
 func main() {
 	os.Exit(run())
 }
@@ -27,7 +30,7 @@ func run() int {
 		return 1
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 
 	window := resolveWindow(cfg, time.Now().UTC())
@@ -40,7 +43,7 @@ func run() int {
 	}
 
 	// Only break cost down by team when a team-label was configured; otherwise
-	// OpenCost aggregates by namespace and a "By team" table would be misleading.
+	// the PR is a single unnamed group.
 	var groups []opencost.Group
 	if cfg.TeamLabel != "" {
 		groups = res.Groups
