@@ -23,10 +23,12 @@ type Report struct {
 	Groups     []opencost.Group
 }
 
-const honesty = "> 💸 Approximate **lower bound** from OpenCost on-demand list rates — excludes " +
-	"spot/RI/committed-use discounts; network egress is 0 unless the egress DaemonSet is enabled; " +
-	"leaked/unmounted PV and some load-balancer cost may be undercounted. Use for relative signal " +
-	"and trend, not invoice reconciliation."
+const honesty = "> 💸 **Approximate**, from OpenCost list rates. Reads high where you have reserved-instance, " +
+	"savings-plan or committed-use discounts; reads low on network egress (0 unless OpenCost's network-costs " +
+	"DaemonSet runs), unmounted PVs and some load-balancer cost. Use for relative signal and trend, not " +
+	"invoice reconciliation."
+
+const troubleshootingURL = "https://github.com/alexremn/ephemeractl/blob/main/docs/USAGE.md#troubleshooting"
 
 // Markdown renders the comment body. It always begins with Marker.
 func Markdown(r Report) string {
@@ -37,8 +39,8 @@ func Markdown(r Report) string {
 	hasData := r.Total > 0 || len(r.Groups) > 0
 	if !hasData {
 		fmt.Fprintf(&b, "No cost data found for this PR yet (window: %s).\n", r.Window)
-		b.WriteString("If the environment is running, check that its pods carry the PR label on the ")
-		b.WriteString("pod template — see the troubleshooting section of `docs/USAGE.md`.\n\n")
+		b.WriteString("If the environment is running, check that its pods carry the PR label on the pod template, ")
+		b.WriteString("or that `namespace-pattern` matches its namespace: [troubleshooting](" + troubleshootingURL + ").\n\n")
 		b.WriteString(honesty + "\n")
 		return b.String()
 	}
