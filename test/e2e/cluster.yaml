@@ -51,7 +51,7 @@ spec:
       hostNetwork: true
       containers:
         - name: prometheus
-          image: prom/prometheus:v3.16.0
+          image: prom/prometheus:v3.17.0
           args: [--config.file=/config/prometheus.yml]
           volumeMounts: [{name: config, mountPath: /config}]
         - name: opencost
