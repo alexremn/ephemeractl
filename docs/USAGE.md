@@ -141,7 +141,7 @@ All inputs map to the Action's `with:` block. Defaults match the canonical actio
 | `currency` | The currency code, echoing the `currency` input. |
 | `comment-url` | URL of the sticky PR comment that was created or updated. |
 
-The sticky comment is identified by the HTML marker `<!-- ephemeractl:cost-report -->` on its first line; the Action edits that comment in place rather than posting a new one each run.
+The sticky comment is identified by the HTML marker `<!-- ephemeractl:cost-report -->` on its first line; the Action edits that comment in place rather than posting a new one each run. It only edits a comment written by the account that `github-token` belongs to, so if you switch to a token of another account, the next run posts a new comment and the old one stays.
 
 ### Window notes
 

@@ -48,7 +48,7 @@ Kubernetes preview environment, then posts and keeps updating a single sticky co
 </details>
 
 The first line is the HTML marker `<!-- ephemeractl:cost-report -->`. ephemeractl finds it to
-update the existing comment in place instead of posting a new one on every push. The **By team**
+update its own existing comment in place instead of posting a new one on every push. The **By team**
 table appears only when you set `team-label` (see [Configuration](#configuration)); the quickstart
 below omits it and shows a single total.
 

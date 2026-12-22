@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,24 @@ func newTestPoster(t *testing.T, baseURL string) *Poster {
 		t.Fatalf("setBaseURL: %v", err)
 	}
 	return p
+}
+
+// authored answers the GraphQL authorship query: true for each node ID in mine.
+func authored(t *testing.T, w http.ResponseWriter, r *http.Request, mine ...string) {
+	t.Helper()
+	var q struct {
+		Variables struct {
+			IDs []string `json:"ids"`
+		} `json:"variables"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+		t.Errorf("decode GraphQL request: %v", err)
+	}
+	nodes := []map[string]bool{}
+	for _, id := range q.Variables.IDs {
+		nodes = append(nodes, map[string]bool{"viewerDidAuthor": slices.Contains(mine, id)})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"nodes": nodes}})
 }
 
 func TestUpsertCreatesWhenNoMarkerComment(t *testing.T) {
@@ -58,9 +77,11 @@ func TestUpsertEditsExistingMarkerComment(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issues/482/comments"):
 			body, _ := json.Marshal([]map[string]any{
-				{"id": 7, "body": marker + "\nold"},
+				{"id": 7, "node_id": "IC_7", "body": marker + "\nold"},
 			})
 			_, _ = w.Write(body)
+		case r.URL.Path == "/graphql":
+			authored(t, w, r, "IC_7")
 		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/comments/7"):
 			edited = true
 			_, _ = w.Write([]byte(`{"id":7,"html_url":"https://github.com/acme/checkout/pull/482#issuecomment-7"}`))
@@ -139,8 +160,10 @@ func TestUpsertFindsMarkerOnLaterPage(t *testing.T) {
 			w.Header().Set("Link", `<`+srv.URL+r.URL.Path+`?page=2&per_page=100>; rel="next"`)
 			_, _ = w.Write([]byte(`[{"id":1,"body":"unrelated"}]`))
 		case r.Method == http.MethodGet && r.URL.Query().Get("page") == "2":
-			body, _ := json.Marshal([]map[string]any{{"id": 9, "body": marker + "\nold"}})
+			body, _ := json.Marshal([]map[string]any{{"id": 9, "node_id": "IC_9", "body": marker + "\nold"}})
 			_, _ = w.Write(body)
+		case r.URL.Path == "/graphql":
+			authored(t, w, r, "IC_9")
 		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/issues/comments/9"):
 			edited = true
 			_, _ = w.Write([]byte(`{"id":9,"html_url":"https://github.com/acme/checkout/pull/482#issuecomment-9"}`))
@@ -188,5 +211,97 @@ func TestUpsertIgnoresMarkerInsideAnotherComment(t *testing.T) {
 	}
 	if !created {
 		t.Error("want a new comment created, the quoting comment left alone")
+	}
+}
+
+// Anyone can post a comment that starts with the marker. Editing it would let
+// its author change the reported cost afterwards.
+func TestUpsertSkipsMarkerCommentWrittenBySomeoneElse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mine []string
+		want string
+	}{
+		"edits its own comment after a spoofed one":  {mine: []string{"IC_2"}, want: "PATCH /repos/acme/checkout/issues/comments/2"},
+		"creates one when only a spoofed one exists": {want: "POST /repos/acme/checkout/issues/482/comments"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var writes []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet:
+					comments := []map[string]any{{"id": 1, "node_id": "IC_1", "body": marker + "\nfake"}}
+					if len(tc.mine) > 0 {
+						comments = append(comments, map[string]any{"id": 2, "node_id": "IC_2", "body": marker + "\nold"})
+					}
+					_ = json.NewEncoder(w).Encode(comments)
+				case r.URL.Path == "/graphql":
+					authored(t, w, r, tc.mine...)
+				default:
+					writes = append(writes, r.Method+" "+r.URL.Path)
+					_, _ = w.Write([]byte(`{"id":2}`))
+				}
+			}))
+			defer srv.Close()
+
+			if _, err := newTestPoster(t, srv.URL).Upsert(context.Background(), marker, marker+"\nnew"); err != nil {
+				t.Fatalf("Upsert: %v", err)
+			}
+			if !slices.Equal(writes, []string{tc.want}) {
+				t.Errorf("writes = %q, want only %q", writes, tc.want)
+			}
+		})
+	}
+}
+
+// When authorship is unknown, neither editing nor adding a comment is safe.
+func TestUpsertErrorsWhenAuthorIsUnknown(t *testing.T) {
+	for name, answer := range map[string]string{
+		"GraphQL error": `{"data":null,"errors":[{"message":"Resource not accessible"}]}`,
+		"missing node":  `{"data":{"nodes":[]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet:
+					_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 1, "node_id": "IC_1", "body": marker + "\nold"}})
+				case r.URL.Path == "/graphql":
+					_, _ = w.Write([]byte(answer))
+				default:
+					t.Errorf("unexpected write: %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+
+			_, err := newTestPoster(t, srv.URL).Upsert(context.Background(), marker, marker+"\nnew")
+			if err == nil || !strings.Contains(err.Error(), "check who wrote the cost comment") {
+				t.Errorf("err = %v, want a failed authorship check", err)
+			}
+		})
+	}
+}
+
+// On GitHub Enterprise Server REST is under /api/v3 and GraphQL at /api/graphql.
+func TestUpsertChecksAuthorOnEnterpriseServer(t *testing.T) {
+	var asked bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 7, "node_id": "IC_7", "body": marker + "\nold"}})
+		case r.URL.Path == "/api/graphql":
+			asked = true
+			authored(t, w, r, "IC_7")
+		case r.Method == http.MethodPatch:
+			_, _ = w.Write([]byte(`{"id":7}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	if _, err := newTestPoster(t, srv.URL+"/api/v3").Upsert(context.Background(), marker, marker+"\nnew"); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if !asked {
+		t.Error("authorship was not checked at /api/graphql")
 	}
 }

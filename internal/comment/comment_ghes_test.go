@@ -23,8 +23,10 @@ func TestUpsertSurfacesEditFailure(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issues/482/comments"):
-			body, _ := json.Marshal([]map[string]any{{"id": 7, "body": marker + "\nold"}})
+			body, _ := json.Marshal([]map[string]any{{"id": 7, "node_id": "IC_7", "body": marker + "\nold"}})
 			_, _ = w.Write(body)
+		case r.URL.Path == "/graphql":
+			authored(t, w, r, "IC_7")
 		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/comments/7"):
 			w.WriteHeader(http.StatusUnprocessableEntity)
 		default:

@@ -9,6 +9,15 @@ Released versions are also available as auto-generated notes on the
 
 ## [Unreleased]
 
+### Security
+- ephemeractl now edits only a comment written by its own token's account. Before,
+  anyone who could comment on the PR could post one starting with the hidden
+  marker, have the cost written into it, and then change the figure.
+
+### Changed
+- If you change `github-token` to a different account, the next run posts a new
+  comment instead of trying to edit the old account's one.
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed

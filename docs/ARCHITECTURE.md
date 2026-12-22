@@ -31,7 +31,7 @@ INPUT_* env vars ─────────────────► selector
                      window+idle line, honesty note
         │
         ▼
-  internal/comment   find <!-- ephemeractl:cost-report --> marker
+  internal/comment   find our own <!-- ephemeractl:cost-report --> comment
                      → Issues.EditComment else CreateComment
         │
         ▼
@@ -49,12 +49,12 @@ Action invocation and exits.
 | `internal/ghevent` | Parse the GitHub event payload at `$GITHUB_EVENT_PATH` and the `INPUT_*` env vars into a typed `Config` (owner, repo, PR number, `pull_request.created_at`, selector, window, OpenCost URL, team label, idle mode, resolution, currency, token). Validates the OpenCost URL, the idle mode, and the PR number. |
 | `internal/opencost` | Build the `/allocation` query aggregated by the selector (and by `team-label` when set), perform the `GET` over `net/http`, decode the JSON with `encoding/json`, drop every group that is not this PR's, sum cost components per allocation (`cpuCost + ramCost + gpuCost + networkCost + loadBalancerCost + sharedCost + Σ pvs[*].cost`), and group the result by team when `team-label` is set. Returns a typed cost result (total plus optional per-team groups). |
 | `internal/render` | Render the cost result to markdown: the total, a per-component breakdown table, a per-team table (when grouped), a line stating the window and idle policy, and the honesty note. The first line of the body is always the marker `<!-- ephemeractl:cost-report -->`. |
-| `internal/comment` | Upsert the sticky comment. List the PR's issue comments, find the one whose body **begins** with `<!-- ephemeractl:cost-report -->`; if found, call `Issues.EditComment`, otherwise `Issues.CreateComment`. Returns the resulting comment URL. |
+| `internal/comment` | Upsert the sticky comment. List the PR's issue comments, find the one whose body **begins** with `<!-- ephemeractl:cost-report -->` and that the token's own account wrote (GraphQL `viewerDidAuthor`); if found, call `Issues.EditComment`, otherwise `Issues.CreateComment`. Returns the resulting comment URL. |
 | `cmd/ephemeractl` | Entry point. Wires the packages together, resolves the selector (label vs namespace) and the `pr-open` window, owns top-level error handling, writes the Action outputs (`total-cost`, `currency`, `comment-url`), and sets the process exit code. |
 
 ## Dependencies
 
-- `github.com/google/go-github` (BSD-3-Clause) — GitHub REST client used by
+- `github.com/google/go-github` (BSD-3-Clause) — GitHub API client used by
   `internal/comment` to list, create, and edit PR comments.
 - Standard library `net/http` + `encoding/json` — used by `internal/opencost` to
   call the OpenCost `/allocation` endpoint and decode the response. OpenCost has no
