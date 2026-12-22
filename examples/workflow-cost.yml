@@ -6,7 +6,7 @@
 # What it does:
 #   On every push to an open PR, ephemeractl queries OpenCost for the workloads
 #   labeled with this PR's number and upserts a single sticky comment showing the
-#   actual spend so far (an approximate lower bound — see docs/USAGE.md).
+#   actual spend so far (approximate — see docs/USAGE.md).
 #
 # Required permissions:
 #   - pull-requests: write   — needed to create/edit the sticky cost comment.
@@ -22,9 +22,8 @@
 #
 # Fork-PR limitation:
 #   On `pull_request` events from a FORK, GITHUB_TOKEN is read-only and secrets are
-#   withheld, so the Action cannot post the comment. This is a documented v1
-#   limitation. The secure way to support fork PRs is the two-workflow
-#   `workflow_run` pattern — see docs/USAGE.md.
+#   withheld, so the Action cannot post the comment. docs/USAGE.md (Step 4) shows the
+#   setup that can, and the conditions that keep it safe.
 
 name: ephemeractl cost on PR
 
@@ -34,6 +33,11 @@ on:
 
 permissions:
   pull-requests: write
+
+# One run per PR at a time, so two quick pushes cannot both create the comment.
+concurrency:
+  group: ephemeractl-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   cost:

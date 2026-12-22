@@ -51,24 +51,27 @@ curl 'http://localhost:9003/allocation?window=today&accumulate=true'
 
 ### 2. Provide a PR event payload
 
-Point `GITHUB_EVENT_PATH` at a minimal `pull_request` event JSON containing at least the PR number, repo, owner, and `pull_request.created_at` (used to resolve the `pr-open` window). A trimmed payload pulled from a real PR with `gh api` works well for local runs.
+Point `GITHUB_EVENT_PATH` at a minimal `pull_request` event JSON containing at least the PR number, repo, owner, and `pull_request.created_at` (used to resolve the `pr-open` window). To build one from a real PR:
+
+```bash
+gh api repos/OWNER/REPO/pulls/NUMBER \
+  --jq '{pull_request: {number, created_at}, repository: {name: .base.repo.name, owner: {login: .base.repo.owner.login}}}' \
+  > /path/to/event.json
+```
 
 ### 3. Set inputs and run
 
-```bash
-export GITHUB_EVENT_PATH=/path/to/event.json
-export INPUT_OPENCOST-URL=http://localhost:9003
-export INPUT_PR-LABEL-KEY=ephemeractl.dev/pr
-export INPUT_WINDOW=pr-open
-export INPUT_IDLE-MODE=used-only
-export INPUT_OPENCOST-RESOLUTION=1m
-export INPUT_CURRENCY=USD
-export INPUT_GITHUB-TOKEN=<a token with pull-requests:write>
+The input names contain hyphens, which `export` rejects, so pass them through `env`:
 
-go run ./cmd/ephemeractl
+```bash
+env GITHUB_EVENT_PATH=/path/to/event.json \
+    INPUT_OPENCOST-URL=http://localhost:9003 \
+    INPUT_WINDOW=7d \
+    INPUT_GITHUB-TOKEN="$(gh auth token)" \
+    go run ./cmd/ephemeractl
 ```
 
-Leave `INPUT_GITHUB-TOKEN` unset (or use a read-only token) if you only want to observe the rendered markdown and do not want to post a real comment — printing the render and skipping the upsert is the recommended way to iterate on output.
+Unset inputs use the `action.yml` defaults. This **posts a real comment** on the PR named in the event file. To iterate on the markdown without posting, use the golden test instead: `go test ./internal/render -update`, then review the diff.
 
 ## Code style
 
@@ -93,7 +96,7 @@ Run the suite the way CI does:
 go test -race -cover ./...
 ```
 
-When summing OpenCost allocation cost, note the correctness rule the tests pin down: there is **no `totalCost` and no flat `pvCost` field** in the allocation JSON. Cost is summed from components — `cpuCost + ramCost + gpuCost + networkCost + loadBalancerCost + sharedCost` plus the sum of `pvs[*].cost`. Don't "simplify" that away.
+When summing OpenCost allocation cost, note the correctness rule the tests pin down: cost is summed from components — `cpuCost + ramCost + gpuCost + networkCost + loadBalancerCost + sharedCost` plus the sum of `pvs[*].cost` — so the breakdown table always adds up to the total. And OpenCost ignores query parameters it does not know, so a wrong filter silently returns the whole cluster: check any change to the query against a real OpenCost.
 
 ## Commits: Conventional Commits + DCO sign-off
 
@@ -107,13 +110,20 @@ git commit -s -m "feat: add per-team cost breakdown"
 
 This appends a `Signed-off-by:` trailer asserting you have the right to submit the change under the project's Apache-2.0 license. Sign-off is required by policy and checked during review.
 
+## Releasing
+
+1. In one PR, move the `Unreleased` changelog entries under the new version and set the image tag in `action.yml` to it (`docker://ghcr.io/alexremn/ephemeractl:vX.Y.Z`).
+2. After the merge, push the tag `vX.Y.Z`. The release workflow fails if `action.yml` names another tag. Until the image is published, `main` names an image that does not exist yet, so tag right after the merge.
+
+A pre-release (`vX.Y.Z-rcN`) works the same way, with that full version in both `action.yml` and the changelog heading. It moves neither `v1` nor `latest`; nor does a release that is older than the newest one.
+
 ## Pull request process
 
 1. **Small, focused PRs.** One concern per PR; it gets reviewed and merged faster.
-2. **CI must be green** — `go build`, `go vet`, `golangci-lint`, and `go test -race -cover` all pass, and coverage holds at ≥80% on `internal/*`.
+2. **CI must be green** — `go build`, `go vet`, `golangci-lint`, and `go test -race -cover` all pass. CI uploads the coverage profile but does not enforce the ≥80% on `internal/*`; reviewers check it.
 3. Reference any related issue, and describe what you changed and how you verified it.
 4. For anything touching the cost mechanism, honesty note, or `action.yml` inputs/outputs, keep it consistent with [docs/SPEC-cost-attribution.md](docs/SPEC-cost-attribution.md) and [docs/USAGE.md](docs/USAGE.md) — these are the contract.
 
 > **Note:** `docs/superpowers/` is internal and gitignored. Do not add files there or reference it from public docs.
 
-Questions or design discussion? Open an issue. Thanks for contributing.
+Questions or design discussion? Use [Discussions](https://github.com/alexremn/ephemeractl/discussions). Thanks for contributing.

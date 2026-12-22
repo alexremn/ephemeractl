@@ -12,7 +12,7 @@
 # │     spec.template.metadata.labels:                                             │
 # │       ephemeractl.dev/pr: "<PR number>"      # e.g. "1234"                      │
 # │                                                                                │
-# │ Labels on the Application, the namespace, or the Deployment's top-level        │
+# │ Labels on the Application or in the Deployment's top-level                     │
 # │ metadata are NOT enough. OpenCost attributes cost from the running POD. A       │
 # │ Deployment whose pods do not carry ephemeractl.dev/pr is invisible to the      │
 # │ label selector and its spend lands in __unallocated__.                         │
@@ -69,8 +69,8 @@ spec:
   # ───────────────────────────────────────────────────────────────────────────────
   template:
     metadata:
-      # Application name. branch_slug keeps it DNS-safe; the PR number keeps it unique
-      # and stable across force-pushes.
+      # Application name. The PR number keeps it unique, DNS-safe, and stable across
+      # force-pushes.
       name: "preview-pr-{{ .number }}"
       # Labels HERE are on the Application object only. They make previews easy to find
       # in the ArgoCD UI / kubectl, and they are what kube-janitor / a TTL controller
