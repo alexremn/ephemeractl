@@ -9,6 +9,10 @@ Released versions are also available as auto-generated notes on the
 
 ## [Unreleased]
 
+### Changed
+- The image's base images are pinned by digest, so a release is built only from
+  bases reviewed in a pull request. Dependabot keeps them current.
+
 ## [1.0.4] - 2026-12-22
 
 ### Security
