@@ -81,7 +81,7 @@ func waitForCosts(t *testing.T, base string) (string, map[string]float64) {
 // costByNamespace asks OpenCost directly, without the code under test.
 func costByNamespace(base, window string) (map[string]float64, error) {
 	client := &http.Client{Timeout: time.Minute}
-	resp, err := client.Get(base + "/allocation?accumulate=true&aggregate=namespace&includeIdle=true&window=" + url.QueryEscape(window))
+	resp, err := client.Get(base + "/allocation?accumulate=true&aggregate=namespace&includeIdle=true&window=" + url.QueryEscape(window)) // #nosec G704 -- base is the test cluster started by run.sh, not user input
 	if err != nil {
 		return nil, err
 	}
