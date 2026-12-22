@@ -1,0 +1,117 @@
+# Throwaway cluster for run.sh: real OpenCost and Prometheus, two PR preview
+# environments, and a workload that belongs to no PR.
+apiVersion: v1
+kind: Namespace
+metadata: {name: opencost}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: opencost, namespace: opencost}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: opencost}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: opencost, namespace: opencost}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: opencost, namespace: opencost}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 10s}
+    scrape_configs:
+      - job_name: opencost
+        honor_labels: true
+        static_configs: [{targets: ['127.0.0.1:9003']}]
+      - job_name: cadvisor
+        scheme: https
+        tls_config: {insecure_skip_verify: true}
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs: [{role: node}]
+        relabel_configs:
+          - {target_label: __address__, replacement: '127.0.0.1:6443'}
+          - {source_labels: [__meta_kubernetes_node_name], target_label: __metrics_path__, replacement: '/api/v1/nodes/$1/proxy/metrics/cadvisor'}
+  # About 10,000 times real prices, so a few minutes of cost are whole dollars.
+  default.json: |
+    {"provider": "custom", "description": "e2e", "CPU": "316", "spotCPU": "316", "RAM": "42",
+     "spotRAM": "42", "GPU": "1", "storage": "1", "zoneNetworkEgress": "0", "regionNetworkEgress": "0",
+     "internetNetworkEgress": "0", "natGatewayEgress": "0", "natGatewayIngress": "0"}
+---
+# One host-network pod, so everything talks over 127.0.0.1 without Services or DNS.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: opencost, namespace: opencost}
+spec:
+  selector: {matchLabels: {app: opencost}}
+  template:
+    metadata: {labels: {app: opencost}}
+    spec:
+      serviceAccountName: opencost
+      hostNetwork: true
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.16.0
+          args: [--config.file=/config/prometheus.yml]
+          volumeMounts: [{name: config, mountPath: /config}]
+        - name: opencost
+          image: ghcr.io/opencost/opencost:1.122.0
+          env:
+            - {name: PROMETHEUS_SERVER_ENDPOINT, value: 'http://127.0.0.1:9090'}
+            - {name: PROMETHEUS_QUERY_RESOLUTION_SECONDS, value: '60'}
+            - {name: CLUSTER_ID, value: e2e}
+            - {name: CONFIG_PATH, value: /config/}
+          volumeMounts: [{name: config, mountPath: /config}]
+      volumes: [{name: config, configMap: {name: opencost}}]
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: preview-pr-101}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: preview-pr-202}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: unrelated}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: preview-pr-101}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web, ephemeractl.dev/pr: "101", team: checkout}}
+    spec:
+      containers: [{name: pause, image: 'rancher/mirrored-pause:3.6', resources: {requests: {cpu: 200m, memory: 64Mi}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: preview-pr-202}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web, ephemeractl.dev/pr: "202", team: checkout}}
+    spec:
+      containers: [{name: pause, image: 'rancher/mirrored-pause:3.6', resources: {requests: {cpu: 300m, memory: 64Mi}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: no-team, namespace: preview-pr-202}
+spec:
+  selector: {matchLabels: {app: no-team}}
+  template:
+    metadata: {labels: {app: no-team, ephemeractl.dev/pr: "202"}}
+    spec:
+      containers: [{name: pause, image: 'rancher/mirrored-pause:3.6', resources: {requests: {cpu: 100m, memory: 64Mi}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: unrelated}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers: [{name: pause, image: 'rancher/mirrored-pause:3.6', resources: {requests: {cpu: 400m, memory: 64Mi}}}]

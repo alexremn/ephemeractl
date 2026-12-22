@@ -68,3 +68,16 @@ jobs:
           case "$user" in ""|0|root|0:0|root:root) ;; *) echo "::error::image runs as '$user'; Docker actions must run as root"; exit 1 ;; esac
           out=$(docker run --rm ephemeractl:ci 2>&1) || true
           echo "$out" | grep -q 'GITHUB_EVENT_PATH is not set' || { echo "::error::image did not run the binary: $out"; exit 1; }
+
+  # OpenCost ignores query parameters it does not know, so a stub cannot prove
+  # that the query selects the right workloads (v1.0.0-v1.0.2 shipped that bug).
+  real-opencost:
+    name: real OpenCost
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare reported costs with OpenCost's own
+        run: test/e2e/run.sh
