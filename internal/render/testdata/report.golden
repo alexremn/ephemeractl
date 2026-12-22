@@ -19,4 +19,4 @@
 | checkout | USD 2.50 |
 | payments | USD 1.67 |
 
-> 💸 Approximate **lower bound** from OpenCost on-demand list rates — excludes spot/RI/committed-use discounts; network egress is 0 unless the egress DaemonSet is enabled; leaked/unmounted PV and some load-balancer cost may be undercounted. Use for relative signal and trend, not invoice reconciliation.
+> 💸 **Approximate**, from OpenCost list rates. Reads high where you have reserved-instance, savings-plan or committed-use discounts; reads low on network egress (0 unless OpenCost's network-costs DaemonSet runs), unmounted PVs and some load-balancer cost. Use for relative signal and trend, not invoice reconciliation.

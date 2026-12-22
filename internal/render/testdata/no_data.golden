@@ -2,6 +2,6 @@
 ### Preview environment cost — PR #9
 
 No cost data found for this PR yet (window: pr-open).
-If the environment is running, check that its pods carry the PR label on the pod template — see the troubleshooting section of `docs/USAGE.md`.
+If the environment is running, check that its pods carry the PR label on the pod template, or that `namespace-pattern` matches its namespace: [troubleshooting](https://github.com/alexremn/ephemeractl/blob/main/docs/USAGE.md#troubleshooting).
 
-> 💸 Approximate **lower bound** from OpenCost on-demand list rates — excludes spot/RI/committed-use discounts; network egress is 0 unless the egress DaemonSet is enabled; leaked/unmounted PV and some load-balancer cost may be undercounted. Use for relative signal and trend, not invoice reconciliation.
+> 💸 **Approximate**, from OpenCost list rates. Reads high where you have reserved-instance, savings-plan or committed-use discounts; reads low on network egress (0 unless OpenCost's network-costs DaemonSet runs), unmounted PVs and some load-balancer cost. Use for relative signal and trend, not invoice reconciliation.
