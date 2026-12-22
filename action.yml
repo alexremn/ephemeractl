@@ -10,7 +10,7 @@
 #
 # Caller workflow needs `permissions: pull-requests: write`. Note: on
 # pull_request from a fork, GITHUB_TOKEN is read-only with no secrets,
-# so the Action cannot comment — see docs for the workflow_run upgrade path.
+# so the Action cannot comment — see "Fork PRs" in docs/USAGE.md.
 
 name: ephemeractl
 description: Actual running cost of every PR's preview environment, posted on the PR.
@@ -53,13 +53,14 @@ inputs:
     default: ""
   idle-mode:
     description: >-
-      Idle/shared-cost inclusion policy: `used-only` (default) or `include-idle`.
-      A deliberate policy choice — bare OpenCost has no shareNamespaces/shareCost knobs.
+      `used-only` (default), or `include-idle` to add the PR's share of idle node
+      capacity (needs OpenCost v1.112 or newer).
     required: false
     default: used-only
   opencost-resolution:
     description: >-
-      OpenCost query resolution. Very short-lived pods can be under-sampled at 1m.
+      OpenCost query resolution. Ignored by OpenCost v1.116 and newer, where it is a
+      server setting (PROMETHEUS_QUERY_RESOLUTION_SECONDS).
     required: false
     default: 1m
   currency:
@@ -83,4 +84,5 @@ outputs:
 
 runs:
   using: docker
-  image: docker://ghcr.io/alexremn/ephemeractl:v1
+  # The release's own tag, so pinning the action pins the image. release.yml checks it.
+  image: docker://ghcr.io/alexremn/ephemeractl:v1.0.3
