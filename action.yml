@@ -85,4 +85,4 @@ outputs:
 runs:
   using: docker
   # The release's own tag, so pinning the action pins the image. release.yml checks it.
-  image: docker://ghcr.io/alexremn/ephemeractl:v1.0.3
+  image: docker://ghcr.io/alexremn/ephemeractl:v1.0.4
