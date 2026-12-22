@@ -49,7 +49,7 @@ func TestRunFailsWhenOpenCostErrors(t *testing.T) {
 
 func TestRunFailsWhenCommentErrors(t *testing.T) {
 	oc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":200,"data":[{"r":{"name":"r","cpuCost":1.0}}]}`))
+		_, _ = w.Write([]byte(`{"code":200,"data":[{"9":{"cpuCost":1.0}}]}`))
 	}))
 	defer oc.Close()
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +75,7 @@ func TestRunFailsWhenCommentErrors(t *testing.T) {
 // report success with total-cost/comment-url missing.
 func TestRunFailsWhenOutputUnwritable(t *testing.T) {
 	oc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":200,"data":[{"r":{"name":"r","cpuCost":1.0}}]}`))
+		_, _ = w.Write([]byte(`{"code":200,"data":[{"3":{"cpuCost":1.0}}]}`))
 	}))
 	defer oc.Close()
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,9 +1,10 @@
 // Package opencost queries the OpenCost Allocation API and reduces it to a
-// single PR's cost. OpenCost returns no totalCost/pvCost field, so cost is
-// summed from components here. See docs/SPEC-cost-attribution.md.
+// single PR's cost, summed from components so the breakdown always adds up to
+// the total. See docs/SPEC-cost-attribution.md.
 package opencost
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
 )
 
 // pvCost is one entry of an allocation's "pvs" map.
@@ -52,7 +52,8 @@ type Components struct {
 	PV           float64
 }
 
-// Group is one aggregation bucket (a team-label value or a namespace).
+// Group is one bucket of the PR's cost: a team-label value, or the whole PR
+// when no team label is set.
 type Group struct {
 	Name string
 	Cost float64
@@ -72,15 +73,12 @@ type Query struct {
 	LabelKey    string // selector: PR label key (label mode)
 	LabelValue  string // selector: PR number as string (label mode)
 	Namespace   string // selector: resolved namespace (namespace mode)
-	TeamLabel   string // aggregate by this label; empty → aggregate=namespace
+	TeamLabel   string // also break the PR's cost down by this label
 	IncludeIdle bool
 }
 
 // allocationPath is the OpenCost Allocation API endpoint path.
 const allocationPath = "/allocation"
-
-// idleKey is the sentinel name OpenCost uses for the idle allocation bucket.
-const idleKey = "__idle__"
 
 // Client talks to one OpenCost Allocation API.
 type Client struct {
@@ -89,11 +87,12 @@ type Client struct {
 }
 
 // New returns a Client for the given OpenCost base URL (e.g.
-// http://opencost.opencost.svc.cluster.local:9003).
+// http://opencost.opencost.svc.cluster.local:9003). It sets no timeout of its
+// own: a long window can take OpenCost minutes, so the caller's context decides.
 func New(baseURL string) *Client {
 	return &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		httpClient: &http.Client{},
 	}
 }
 
@@ -101,12 +100,22 @@ func New(baseURL string) *Client {
 // memory, guarding against an unexpectedly large payload.
 const maxResponseBytes = 16 << 20 // 16 MiB
 
+// maxErrorBytes caps how much of an OpenCost error body is quoted in our error.
+const maxErrorBytes = 512
+
 type apiResponse struct {
-	Code int                     `json:"code"`
-	Data []map[string]Allocation `json:"data"`
+	Code    int                     `json:"code"`
+	Message string                  `json:"message"`
+	Data    []map[string]Allocation `json:"data"`
 }
 
-// Fetch queries /allocation, sums components, and returns the reduced Result.
+// Fetch queries /allocation and returns the cost of the selected PR.
+//
+// It aggregates by the selector and picks the PR's group out of the response
+// instead of asking OpenCost to filter: OpenCost silently ignores parameters it
+// does not know (filterLabels and filterNamespaces are Kubecost's, filter only
+// exists since v1.115) and would return the whole cluster's cost, and a filter
+// also drops the idle cost that shareIdle is meant to distribute.
 func (c *Client) Fetch(ctx context.Context, q Query) (Result, error) {
 	qs := url.Values{}
 	qs.Set("window", q.Window)
@@ -114,16 +123,14 @@ func (c *Client) Fetch(ctx context.Context, q Query) (Result, error) {
 	if q.Resolution != "" {
 		qs.Set("resolution", q.Resolution)
 	}
+	aggregate, selected := "label:"+q.LabelKey, q.LabelValue
 	if q.Namespace != "" {
-		qs.Set("filterNamespaces", q.Namespace)
-	} else {
-		qs.Set("filterLabels", q.LabelKey+":"+q.LabelValue)
+		aggregate, selected = "namespace", q.Namespace
 	}
 	if q.TeamLabel != "" {
-		qs.Set("aggregate", "label:"+q.TeamLabel)
-	} else {
-		qs.Set("aggregate", "namespace")
+		aggregate += ",label:" + q.TeamLabel
 	}
+	qs.Set("aggregate", aggregate)
 	if q.IncludeIdle {
 		qs.Set("includeIdle", "true")
 		qs.Set("shareIdle", "true")
@@ -136,11 +143,12 @@ func (c *Client) Fetch(ctx context.Context, q Query) (Result, error) {
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return Result{}, fmt.Errorf("reach OpenCost at %s: %w", c.baseURL, err)
+		return Result{}, fmt.Errorf("reach OpenCost: %w", err) // err names the URL, with any password redacted
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("OpenCost returned HTTP %d", resp.StatusCode)
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes)) // best effort: the status alone is already an error
+		return Result{}, fmt.Errorf("OpenCost returned HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(reason))
 	}
 
 	var ar apiResponse
@@ -150,22 +158,29 @@ func (c *Client) Fetch(ctx context.Context, q Query) (Result, error) {
 	// OpenCost wraps errors in an HTTP 200 with a non-200 body-level code; an
 	// absent code (0) means the field was omitted on a successful response.
 	if ar.Code != 0 && ar.Code != http.StatusOK {
-		return Result{}, fmt.Errorf("OpenCost returned body code %d", ar.Code)
+		return Result{}, fmt.Errorf("OpenCost returned body code %d: %s", ar.Code, ar.Message)
 	}
-	return reduce(ar), nil
+	return reduce(ar, selected), nil
 }
 
-// reduce collapses the (accumulated) allocation set into a Result.
-func reduce(ar apiResponse) Result {
+// reduce collapses the selected PR's groups of the (accumulated) allocation set
+// into a Result. OpenCost names a group "<selector value>" or, with a team
+// label, "<selector value>/<team>"; neither a label value nor a namespace can
+// contain a slash.
+func reduce(ar apiResponse, selected string) Result {
 	var res Result
 	if len(ar.Data) == 0 {
 		return res
 	}
 	for name, a := range ar.Data[0] {
-		if name == idleKey {
-			continue // idle is shared into groups when requested; never its own group
+		value, team, _ := strings.Cut(name, "/")
+		if value != selected {
+			continue // another PR, unlabelled workloads, or unshared idle capacity
 		}
 		cost := a.Total()
+		if cost < 0 {
+			continue // a pod younger than OpenCost's query resolution: no data yet
+		}
 		res.Total += cost
 		res.Components.CPU += a.CPUCost
 		res.Components.RAM += a.RAMCost
@@ -176,7 +191,7 @@ func reduce(ar apiResponse) Result {
 		for _, pv := range a.PVs {
 			res.Components.PV += pv.Cost
 		}
-		res.Groups = append(res.Groups, Group{Name: name, Cost: cost})
+		res.Groups = append(res.Groups, Group{Name: team, Cost: cost})
 	}
 	sort.Slice(res.Groups, func(i, j int) bool {
 		if res.Groups[i].Cost == res.Groups[j].Cost {
