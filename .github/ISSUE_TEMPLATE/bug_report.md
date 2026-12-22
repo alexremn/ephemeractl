@@ -6,10 +6,10 @@ labels: bug
 ---
 
 <!--
-Thanks for filing a bug. ephemeractl reports an approximate lower-bound cost from
+Thanks for filing a bug. ephemeractl reports an approximate cost from
 OpenCost, so before reporting a "wrong number", please check docs/SPEC-cost-attribution.md
-to confirm the figure is actually wrong and not an expected limitation (no spot/RI rates,
-egress 0 without the DaemonSet, undercounted PV/LB cost, etc.).
+to confirm the figure is actually wrong and not an expected limitation (no RI or
+committed-use discounts, egress 0 without the DaemonSet, undercounted PV/LB cost, etc.).
 
 Fill in every section. Issues missing the environment or the OpenCost reachability check
 are much slower to triage.
@@ -18,7 +18,7 @@ are much slower to triage.
 ## Environment
 
 - **ephemeractl version / Action tag** (e.g. `alexremn/ephemeractl@v1` or `@v1.2.3` or pinned SHA):
-- **Kubernetes version** (`kubectl version --short`):
+- **Kubernetes version** (`kubectl version`):
 - **OpenCost version** (chart/image tag):
 - **Runner type**: self-hosted / GitHub-hosted
 - **Selector mode**: label (`pr-label-key`) / namespace (`namespace-pattern`)

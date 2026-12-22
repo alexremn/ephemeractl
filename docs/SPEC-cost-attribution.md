@@ -5,8 +5,8 @@
 >
 > This is the document to read before you put the figure in front of an engineer or a
 > FinOps owner. It is deliberately precise about what the number *is* and what it is
-> *not*. ephemeractl reports an **approximate lower bound on actual running spend** — a
-> trustworthy relative signal and trend, not an invoice you can reconcile.
+> *not*. ephemeractl reports an **approximation of actual running spend** — a trustworthy
+> relative signal and trend, not an invoice you can reconcile.
 
 ephemeractl: actual running cost of every PR's preview environment, posted on the PR.
 
@@ -15,10 +15,10 @@ ephemeractl: actual running cost of every PR's preview environment, posted on th
 ## 1. The selector — finding "this PR's" workloads
 
 A PR's preview environment is some set of Kubernetes workloads. ephemeractl has to
-translate "PR #123" into a filter OpenCost understands. There is no universal industry
+translate "PR #123" into a grouping OpenCost understands. There is no universal industry
 convention for how preview envs are tagged, so the Action exposes **one selector**,
-resolved from whichever input is set. Both modes compile down to a single OpenCost
-filter parameter.
+resolved from whichever input is set. Both modes compile down to one OpenCost
+`aggregate` key plus the group name that belongs to the PR.
 
 ### 1.1 Label selector (default, recommended)
 
@@ -33,16 +33,15 @@ ephemeractl.dev/pr: "123"
 This compiles to:
 
 ```
-&filterLabels=ephemeractl.dev/pr:123
+&aggregate=label:ephemeractl.dev/pr      → keep the group named "123"
 ```
 
 **The label MUST sit on the pod template** (`spec.template.metadata.labels`), not only
 on the Deployment / ReplicaSet metadata. OpenCost attributes cost at the **pod** level,
-because cost is derived from pod resource usage scraped by Prometheus via kube-state-metrics
-(KSM). A label that exists on the Deployment but is not propagated to the pods it creates
-is invisible to the allocation query — those pods land in OpenCost's `__unallocated__`
-bucket and ephemeractl reports `0` for the PR. This is the single most common reason for a
-"why is my PR showing no cost?" report. See [§7.1](#71-prometheusksm-label-sanitization)
+from pod metrics and pod labels stored in Prometheus. A label that exists on the Deployment
+but is not propagated to the pods it creates is invisible to the allocation query — those
+pods land in OpenCost's `__unallocated__` bucket and ephemeractl reports `0` for the PR. This is the single most common reason for a
+"why is my PR showing no cost?" report. See [§7.1](#71-label-sanitization-and-export)
 for how the key itself is transformed before you can match on it.
 
 Why the label is the default:
@@ -61,7 +60,7 @@ number into the pattern. For example `preview-pr-{pr}` with PR #123 resolves to 
 namespace `preview-pr-123`, which compiles to:
 
 ```
-&filterNamespaces=preview-pr-123
+&aggregate=namespace                     → keep the group named "preview-pr-123"
 ```
 
 Setting `namespace-pattern` **overrides** label mode. This matches the dominant
@@ -75,13 +74,26 @@ one-namespace-per-PR convention and needs no pod-template labeling. Its limitati
 
 Because of these failure modes the namespace selector is the fallback, not the default.
 
-### 1.3 Exactly one selector is sent
+### 1.3 Exactly one selector is used
 
-The Action sends **exactly one** of `filterLabels` or `filterNamespaces` per query —
-never both. Resolution order:
+1. `namespace-pattern` set → namespace mode.
+2. Otherwise → label mode using `pr-label-key`.
 
-1. `namespace-pattern` set → namespace mode (`filterNamespaces`).
-2. Otherwise → label mode (`filterLabels`) using `pr-label-key`.
+### 1.4 Why the Action selects the group itself instead of filtering
+
+OpenCost **silently ignores query parameters it does not know**. `filterLabels` and
+`filterNamespaces` belong to Kubecost's API; no OpenCost release reads them, so a query
+that relies on them returns the cost of the **whole cluster**. (ephemeractl v1.0.0 to
+v1.0.2 had exactly this bug.) OpenCost's own `filter` parameter exists only since v1.115,
+and it runs before idle cost is distributed, so it drops the idle share that
+`idle-mode: include-idle` asks for.
+
+Aggregating by the selector and keeping one group works the same on every OpenCost release
+since v1.100, and a PR without a matching group gets "no cost data" rather than someone
+else's cost.
+
+PR numbers are unique per repository only. If several repositories deploy previews to one
+cluster, give each its own `pr-label-key` or `namespace-pattern`.
 
 ---
 
@@ -105,19 +117,16 @@ cluster (see USAGE.md for the network prerequisite).
 GET {opencost-url}/allocation
   ?window={resolved-window}              # see §4
   &accumulate=true                       # collapse the whole window into ONE set
-  &resolution={opencost-resolution}      # default 1m
+  &resolution={opencost-resolution}      # default 1m; ignored since OpenCost v1.116
 
   # selector — exactly one of (see §1):
-  &filterLabels={pr-label-key}:{pr}      # label mode (default)
-  &filterNamespaces={resolved-namespace} # namespace mode
+  &aggregate=label:{pr-label-key}        # label mode (default)
+  &aggregate=namespace                   # namespace mode
+  # with team-label set, ",label:{team-label}" is appended to either
 
-  # aggregation:
-  &aggregate=label:{team-label}          # when team-label is set → per-team groups
-  # (no team-label → aggregate=namespace, one rolled-up figure)
-
-  # idle policy (from idle-mode, see §5):
-  &includeIdle={true|false}              # include-idle → true,  used-only → false
-  &shareIdle={true|false}                # include-idle → true,  used-only → false
+  # only for idle-mode=include-idle (see §5):
+  &includeIdle=true
+  &shareIdle=true
 ```
 
 ### 2.2 Parameter reference
@@ -126,19 +135,20 @@ GET {opencost-url}/allocation
 |-------|--------|-------|-----|
 | `window` | `window` input | resolved per [§4](#4-window-resolution) | The time range to bill. `pr-open` → `created_at,now`. |
 | `accumulate` | fixed | `true` | Collapses every per-resolution slice in the window into a single accumulated allocation set, so one PR yields one number (per group) instead of a time series. |
-| `resolution` | `opencost-resolution` input | `1m` (default) | Sampling granularity OpenCost uses when computing allocations. Finer = more accurate for short-lived pods, more load on OpenCost/Prometheus. |
-| `filterLabels` | label selector | `{pr-label-key}:{pr}` | Restricts to pods carrying the PR label. |
-| `filterNamespaces` | namespace selector | `{resolved-namespace}` | Restricts to the PR's namespace. |
-| `aggregate` | `team-label` input | `label:{team-label}` if set, else `namespace` | Controls the grouping of returned allocations: one group per team, or one rolled-up figure. |
-| `includeIdle` | `idle-mode` input | `true` for `include-idle`, else `false` | Whether unused-but-reserved capacity in scope is surfaced. |
-| `shareIdle` | `idle-mode` input | `true` for `include-idle`, else `false` | Whether that idle cost is distributed across the returned allocations. |
+| `resolution` | `opencost-resolution` input | `1m` (default) | Sampling granularity OpenCost uses when computing allocations. Finer = more accurate for short-lived pods, more load on OpenCost/Prometheus. OpenCost v1.116 and newer ignore it; there it is the server setting `PROMETHEUS_QUERY_RESOLUTION_SECONDS` (default 300). |
+| `aggregate` | selector, `team-label` | `label:{pr-label-key}` or `namespace`, then `,label:{team-label}` if set | Groups the returned allocations by PR, and within the PR by team. |
+| `includeIdle` | `idle-mode` input | `true` for `include-idle`, else not sent | Whether idle node capacity is computed. |
+| `shareIdle` | `idle-mode` input | `true` for `include-idle`, else not sent | Whether that idle cost is distributed across all workloads in proportion to their cost. Needs OpenCost v1.112 or newer. |
 
 ### 2.3 The response shape
 
 OpenCost returns a JSON envelope. The relevant part is `data`, an array of **allocation
 sets**. With `accumulate=true` there is exactly one set. Each set is a map keyed by the
-aggregation key (team name, namespace, or `__unallocated__`), whose values are allocation
-objects carrying the cost components ephemeractl sums in [§3](#3-summing-the-cost).
+aggregation key: `<pr>` or `<namespace>`, with `/<team>` appended when `team-label` is set,
+and `__unallocated__` in place of a label the pod does not carry. The map covers the whole
+cluster; ephemeractl keeps the entries whose first part is this PR's. The values are
+allocation objects carrying the cost components ephemeractl sums in
+[§3](#3-summing-the-cost).
 
 ```jsonc
 {
@@ -154,7 +164,7 @@ objects carrying the cost components ephemeractl sums in [§3](#3-summing-the-co
         "loadBalancerCost": 0.0,
         "sharedCost": 0.0,
         "pvs": {
-          "<cluster>/<pv-name>": { "cost": 0.0 }
+          "cluster=<cluster>:name=<pv-name>": { "cost": 0.0 }
         }
       }
     }
@@ -168,10 +178,8 @@ objects carrying the cost components ephemeractl sums in [§3](#3-summing-the-co
 
 ## 3. Summing the cost
 
-This is the correctness-critical part. **OpenCost's allocation JSON has no `totalCost`
-field and no flat `pvCost` field.** A consumer that reads either of those gets `0` and
-reports a wrong (low) number. ephemeractl computes the cost of each allocation by summing
-its components explicitly:
+ephemeractl computes the cost of each allocation by summing its components explicitly, so
+the breakdown table always adds up to the total:
 
 ```
 cost(allocation) =
@@ -181,30 +189,28 @@ cost(allocation) =
     + networkCost
     + loadBalancerCost
     + sharedCost
-    + Σ pvs[*].cost          # PV cost lives inside the "pvs" map, per-volume — NOT a flat field
+    + Σ pvs[*].cost          # one entry per volume
 ```
 
-- **Persistent volume cost** is keyed under `pvs`, one entry per volume, each with its own
-  `cost`. You must iterate the map and sum every entry's `cost`. There is no pre-summed
-  `pvCost`.
-- Any component absent from the JSON is treated as `0`.
+- This equals OpenCost's own `totalCost` field. That field also adds reconciliation
+  adjustments and `externalCost`, which open-source OpenCost never fills in.
+- Any component absent from the JSON, or `null`, is treated as `0`.
 
 Then:
 
 ```
-total      = Σ cost(allocation)  over all returned groups
-per-team   = cost(group)         for each group, when aggregated by team-label
+total      = Σ cost(allocation)  over the PR's groups
+per-team   = cost(group)         for each of them, when team-label is set
 ```
 
-When `aggregate=namespace` (no `team-label`), there is typically one group and `total` is
-its cost. When `aggregate=label:{team-label}`, each group is a team and the per-team table
-is the per-group sums; `total` is their sum.
+Without `team-label` the PR is a single group and `total` is its cost. With it, each group is
+a team, the per-team table is the per-group costs, and `total` is their sum. Pods of the PR
+that carry no team label show up in the table as `untagged`.
 
-The `__unallocated__` group, if present, signals workloads in scope that OpenCost could not
-attribute — usually a label-on-Deployment-not-pod-template mistake ([§1.1](#11-label-selector-default-recommended))
-or a label the metrics pipeline dropped ([§7.1](#71-prometheusksm-label-sanitization)).
-ephemeractl surfaces it rather than hiding it, because a large `__unallocated__` figure
-means the PR's real cost is *higher* than the attributed number.
+Pods that carry no **PR** label land in OpenCost's `__unallocated__` group, which is not
+counted: it holds every other workload in the cluster. If the PR's cost looks too low, check
+that every workload of the environment carries the label on its pod template
+([§1.1](#11-label-selector-default-recommended)).
 
 ---
 
@@ -242,54 +248,57 @@ commonly **~15 days** unless extended. A `pr-open` window for a PR older than re
 silently starts at the edge of available data — the figure then covers "since retention
 began," not "since the PR opened." For long-lived PRs, extend Prometheus retention or
 treat the number as a trailing-window cost. This is a property of the data source, not a
-bug in ephemeractl, and it is one more reason the figure is a lower bound.
+bug in ephemeractl.
 
 ---
 
-## 5. Idle and shared cost policy
+## 5. Idle cost policy
 
-Whether to count **idle** capacity (reserved-but-unused CPU/RAM) is a policy choice, not a
-fact. ephemeractl exposes it as `idle-mode`:
+Whether to count **idle** capacity (node CPU/RAM no pod has requested or used) is a policy
+choice, not a fact. ephemeractl exposes it as `idle-mode`:
 
 | `idle-mode` | `includeIdle` | `shareIdle` | Meaning |
 |-------------|---------------|-------------|---------|
-| `used-only` (default) | `false` | `false` | Bill only resources the PR's pods actually used. The tightest, most defensible "what this PR consumed" figure. |
-| `include-idle` | `true` | `true` | Also surface idle capacity in scope and distribute it across the PR's allocations. Closer to "share of the cluster the PR reserved." |
+| `used-only` (default) | not sent | not sent | Bill what the PR's pods hold: for CPU and memory the **larger of request and usage**, which is how OpenCost prices a workload. |
+| `include-idle` | `true` | `true` | Also distribute the cluster's idle node cost across all workloads in proportion to their cost, and count the PR's share. |
 
-The default is **`used-only`**, and this is a deliberate, honest limitation. Bare OpenCost
-— unlike Kubecost — has **no `shareNamespaces` / `shareCost` knobs** for proportionally
-redistributing shared overhead. So ephemeractl does not pretend to do sophisticated shared-cost
-allocation: it reports used cost by default and, at most, OpenCost's own idle handling when
-you opt in. Anything beyond that would be inventing precision the data source does not
-provide.
+The default is **`used-only`** because it depends only on the PR itself; with `include-idle`
+the same PR gets more expensive when the rest of the cluster scales down. An over-requested
+environment is expensive in both modes, since requests count even when unused.
+
+Open-source OpenCost has no Kubecost-style `shareNamespaces` / `shareCost`, so ephemeractl
+does not attempt to spread shared overhead (ingress controllers, monitoring) over PRs.
 
 ---
 
 ## 6. The honesty model
 
-The number is an **approximate lower bound**. Every PR comment says so. These are the
-specific reasons it is a floor, not an exact figure:
+The number is **approximate**, and every PR comment says so. It can be off in both directions:
 
-- **On-demand list rates only.** OpenCost prices resources at public on-demand list rates.
-  It does **not** reconcile spot/preemptible discounts, reserved instances, savings plans,
-  or committed-use discounts. Your real negotiated/discounted cost is typically **lower**;
-  the reported figure is an upper bound on per-unit price but a lower bound on coverage —
-  see the next points.
-- **Network egress is `0` by default.** `networkCost` is `0` unless OpenCost's network-cost
-  egress DaemonSet is enabled. Real egress cost is therefore usually under-counted.
-- **Leaked / unmounted PVs and some load-balancer cost may be undercounted.** Volumes not
-  currently mounted to a running pod, and some LB cost, live in OpenCost **Assets**, not the
-  **Allocation** API ephemeractl queries — so they can be missed.
+**Reads high**
+
+- **List rates.** OpenCost prices resources at list rates. It does **not** reconcile
+  reserved instances, savings plans, committed-use or negotiated discounts, so what you are
+  billed is typically lower. Spot nodes are priced as well as your OpenCost pricing setup
+  allows.
+
+**Reads low**
+
+- **Network egress is `0` by default.** `networkCost` is `0` unless OpenCost's network-costs
+  DaemonSet is enabled.
+- **Unmounted PVs and some load-balancer cost.** OpenCost books volumes that no pod mounts,
+  and load balancers without a backing pod, under `__unmounted__` with no pod labels, so
+  label mode misses them. Volumes claimed in the PR's namespace keep their namespace, so
+  namespace mode counts them.
 - **GPU needs explicit pricing config.** `gpuCost` is only populated when GPU pricing is
   configured in OpenCost; otherwise GPU spend reads as `0`.
-- **Short-lived pods can be under-sampled.** At `1m` resolution, pods that live for seconds
-  may fall between samples and be under-counted. Lower `opencost-resolution` to tighten this
-  at the cost of more query load.
+- **Short-lived pods can be under-sampled.** Pods that live for less than the OpenCost query
+  resolution may fall between samples ([§2.2](#22-parameter-reference)).
 
 The honest framing, stated plainly in the comment and the README:
 
 > Trustworthy **relative signal and trend** — compare PRs, watch a PR's cost climb — **not
-> invoice reconciliation.** Treat it as a floor, not a final bill.
+> invoice reconciliation.**
 
 This honesty is the point. It is what earns the number a place in front of engineers and
 FinOps owners.
@@ -300,13 +309,16 @@ FinOps owners.
 
 Document these; do not hide them. Each one can make the number wrong if ignored.
 
-### 7.1 Prometheus / KSM label sanitization
+### 7.1 Label sanitization and export
 
-Kubernetes label keys are **sanitized** before they reach Prometheus via
-kube-state-metrics. A key like `ephemeractl.dev/pr` becomes a metric label
+Kubernetes label keys are **sanitized** before they reach Prometheus. A key like `ephemeractl.dev/pr` becomes a metric label
 `label_ephemeractl_dev_pr` — dots and slashes are replaced with underscores and a `label_`
-prefix is added. Additionally, **KSM may not export your custom label at all** unless it is
-allow-listed: you may need to start kube-state-metrics with
+prefix is added. OpenCost applies the same rule to the key in the query, so configure the
+original key.
+
+The label also has to be **exported** to Prometheus as `kube_pod_labels`. OpenCost's own
+`/metrics` does that for all pod labels unless `EMIT_KSM_V1_METRICS` is off. If you rely on a
+separate kube-state-metrics (KSM) instead, it exports a custom label only when allow-listed:
 
 ```
 --metric-labels-allowlist=pods=[ephemeractl.dev/pr]
@@ -326,7 +338,7 @@ curl -s "http://opencost.opencost.svc.cluster.local:9003/allocation\
 ```
 
 If you see your PR values (e.g. `"123"`) as keys, the pipeline is wired correctly. If you
-see only `"__unallocated__"`, the label is not on the pod template, not exported by KSM, or
+see only `"__unallocated__"`, the label is not on the pod template, not exported, or
 named differently than configured. This one-line check is in USAGE.md as a required setup
 step.
 
@@ -347,11 +359,8 @@ On a `pull_request` event from a **fork**, GitHub gives the workflow a **read-on
 `GITHUB_TOKEN` with no access to secrets**. The Action therefore **cannot post or update the
 PR comment** for fork PRs. This is a GitHub platform constraint, not an ephemeractl bug.
 
-v1 documents this as a known limitation. The secure upgrade path is the **`workflow_run`
-two-workflow pattern**: an untrusted `pull_request` workflow gathers context, then a trusted
-`workflow_run` workflow (which has write permissions and secret access) does the commenting.
-**This is not solved in v1 code** — it is a documented limitation with a documented path
-forward, nothing more.
+A workflow on `pull_request_target` can comment on fork PRs, and is safe as long as the job
+never runs code from the PR. See [USAGE.md](./USAGE.md#step-4-fork-prs).
 
 ---
 
@@ -361,8 +370,8 @@ A concrete end-to-end run, so the math is unambiguous. (Numbers here are an inde
 illustration — a different PR and scenario from the sample comment in the README.)
 
 **Scenario:** PR **#123** opened a preview environment. Its pods are labeled
-`ephemeractl.dev/pr: "123"` on the pod template. No `team-label` is set, so aggregation is
-by namespace and we want one total. Window is the default `pr-open`. Idle mode is the
+`ephemeractl.dev/pr: "123"` on the pod template. No `team-label` is set, so we want one
+total. Window is the default `pr-open`. Idle mode is the
 default `used-only`.
 
 ### 8.1 Resolved window
@@ -380,10 +389,7 @@ curl -s "http://opencost.opencost.svc.cluster.local:9003/allocation\
 ?window=2026-06-12T09:14:03Z,2026-06-15T21:24:00Z\
 &accumulate=true\
 &resolution=1m\
-&filterLabels=ephemeractl.dev/pr:123\
-&aggregate=namespace\
-&includeIdle=false\
-&shareIdle=false"
+&aggregate=label:ephemeractl.dev/pr"
 ```
 
 ### 8.3 A representative response
@@ -393,8 +399,10 @@ curl -s "http://opencost.opencost.svc.cluster.local:9003/allocation\
   "code": 200,
   "data": [
     {
-      "preview-pr-123": {
-        "name": "preview-pr-123",
+      "__unallocated__": { "cpuCost": 96.120 /* … everything else in the cluster: ignored */ },
+      "118": { "cpuCost": 4.310 /* … another PR: ignored */ },
+      "123": {
+        "name": "123",
         "cpuCost": 1.842,
         "ramCost": 0.913,
         "gpuCost": 0.0,
@@ -402,8 +410,8 @@ curl -s "http://opencost.opencost.svc.cluster.local:9003/allocation\
         "loadBalancerCost": 0.220,
         "sharedCost": 0.0,           // used-only mode
         "pvs": {
-          "cluster-1/pvc-app-data": { "cost": 0.310 },
-          "cluster-1/pvc-postgres": { "cost": 0.475 }
+          "cluster=cluster-1:name=pvc-app-data": { "cost": 0.310 },
+          "cluster=cluster-1:name=pvc-postgres": { "cost": 0.475 }
         }
       }
     }
@@ -413,7 +421,7 @@ curl -s "http://opencost.opencost.svc.cluster.local:9003/allocation\
 
 ### 8.4 The computed total
 
-Apply the formula from [§3](#3-summing-the-cost) to the single group `preview-pr-123`:
+Apply the formula from [§3](#3-summing-the-cost) to the group `123`:
 
 ```
 cpuCost            =  1.842
@@ -427,7 +435,7 @@ sharedCost         =  0.000
 cost(group)        =  3.760
 ```
 
-There is one group, so:
+It is the PR's only group, so:
 
 ```
 total = 3.760
@@ -436,8 +444,8 @@ total = 3.760
 ephemeractl reports `total-cost = 3.76`, formats it with the `currency` input (`USD`), and
 upserts the sticky PR comment (first line `<!-- ephemeractl:cost-report -->`) with the
 total, the breakdown, the resolved window + idle line, and the honesty note. The figure is
-presented as an approximate lower bound — note the `networkCost: 0` above is exactly the
-kind of undercount the honesty model warns about.
+presented as approximate — note the `networkCost: 0` above is exactly the kind of undercount
+the honesty model warns about.
 
 ---
 

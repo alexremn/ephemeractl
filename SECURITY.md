@@ -72,17 +72,21 @@ minimum required and store it as an encrypted repository/organization secret.
 ### Fork PRs are read-only by design
 
 On `pull_request` events triggered **from a fork**, `GITHUB_TOKEN` is read-only and
-has no access to secrets. The Action therefore **cannot post or update a comment from
-a fork PR** — this is a GitHub security boundary, not a bug, and ephemeractl does not
-attempt to work around it.
+has no access to secrets, so the Action cannot post or update a comment. This is a
+GitHub security boundary, not a bug.
 
-Do **not** "fix" this by switching to `pull_request_target` and checking out
-untrusted PR head code: that runs fork-authored code with a privileged token and a
-populated secrets context, and is a well-known privilege-escalation foot-gun. The
-secure pattern, documented in `docs/USAGE.md`, is the two-workflow `workflow_run`
-approach: an untrusted workflow runs on the PR, and a separate trusted workflow posts
-the comment with the elevated token. (v1 documents this path; it is not implemented
-in v1 code.)
+`docs/USAGE.md` shows the `pull_request_target` setup that can comment on fork PRs. It
+is safe only while ephemeractl is the job's only step. **Never check out or run PR head
+code in a `pull_request_target` job**: that runs fork-authored code with a privileged
+token and is a well-known privilege-escalation foot-gun.
+
+### Self-hosted runners and public repositories
+
+The usual setup is a self-hosted runner with network access to your cluster. On a
+**public** repository, a fork PR can change a `pull_request` workflow and run its own
+code on that runner. GitHub recommends self-hosted runners only for private
+repositories; if you use one on a public repository, turn on "Require approval for all
+external contributors" and use ephemeral, network-restricted runners.
 
 ### OpenCost API has no auth by default
 
@@ -100,7 +104,8 @@ Protect it accordingly:
 - If a hosted runner must reach OpenCost, front it with an authenticated, TLS-
   terminated ingress or a private tunnel — not a bare public endpoint. Restrict
   access with a **`NetworkPolicy`** (or equivalent) so only the runner can reach the
-  API, and add ingress-level authentication.
+  API, and add ingress-level authentication. Basic-auth credentials go into
+  `opencost-url` (`https://user:password@host`); store that whole URL as a secret.
 - Treat cost/allocation data as sensitive; it can leak namespace names, team labels,
   and infrastructure shape.
 
@@ -115,9 +120,11 @@ Protect it accordingly:
 
 ### Pinning and supply chain
 
-For stronger guarantees, pin the action and image to an immutable reference (a
-specific `vX.Y.Z` tag or a digest) rather than a moving major tag. Released images
-are published to `ghcr.io/alexremn/ephemeractl`.
+For stronger guarantees, pin the action to a full commit SHA or a specific `vX.Y.Z` tag
+rather than the moving `v1` tag. From v1.0.3 on, each release's `action.yml` names its
+own image tag, so pinning the action also fixes the image version; v1.0.0 to v1.0.2
+always ran the moving `:v1` image. Released images are published to
+`ghcr.io/alexremn/ephemeractl` with build provenance and an SBOM attached.
 
 ## Scope
 

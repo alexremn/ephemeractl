@@ -42,7 +42,7 @@ Kubernetes preview environment, then posts and keeps updating a single sticky co
 | checkout | USD 2.50 |
 | payments | USD 1.67 |
 
-> 💸 Approximate **lower bound** from OpenCost on-demand list rates — excludes spot/RI/committed-use discounts; network egress is 0 unless the egress DaemonSet is enabled; leaked/unmounted PV and some load-balancer cost may be undercounted. Use for relative signal and trend, not invoice reconciliation.
+> 💸 **Approximate**, from OpenCost list rates. Reads high where you have reserved-instance, savings-plan or committed-use discounts; reads low on network egress (0 unless OpenCost's network-costs DaemonSet runs), unmounted PVs and some load-balancer cost. Use for relative signal and trend, not invoice reconciliation.
 ```
 
 </details>
@@ -64,9 +64,9 @@ ephemeractl reports the **actual running spend** of the live environment pulled 
 ## How it works
 
 ephemeractl reads the PR context from the GitHub event, resolves a selector (a per-PR pod-template
-label by default, or a namespace pattern), queries the OpenCost `/allocation` API for the window,
-sums the cost components itself (OpenCost has no flat total), renders the markdown above, and
-upserts the sticky comment. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the components and
+label by default, or a namespace pattern), asks the OpenCost `/allocation` API for the window's cost
+grouped by that selector, keeps only this PR's group, sums its cost components, renders the markdown
+above, and upserts the sticky comment. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the components and
 data flow, and [docs/SPEC-cost-attribution.md](docs/SPEC-cost-attribution.md) for the selector,
 query, cost-summing, and honesty model.
 
@@ -74,8 +74,8 @@ query, cost-summing, and honesty model.
 
 **Prerequisites:**
 
-- **OpenCost** installed in-cluster (Apache-2.0, CNCF). Its API listens on
-  `…:9003/allocation` with no auth by default.
+- **OpenCost v1.100 or newer** installed in-cluster (Apache-2.0, CNCF); `idle-mode: include-idle`
+  needs v1.112 or newer. Its API listens on `…:9003/allocation` with no auth by default.
 - **The OpenCost API is reachable from the runner.** The Action runs on a GitHub runner, so that
   runner must reach OpenCost. The normal setup is a **self-hosted runner in or near the cluster**
   (the default `opencost-url` resolves the in-cluster Service). Hosted runners need an
@@ -121,7 +121,7 @@ Full setup, the ArgoCD label how-to, and the verify step are in
 | `window` | `pr-open` | `pr-open` (created_at → now) or any OpenCost window |
 | `team-label` | _(empty)_ | Label to break cost down by team; empty → single total |
 | `idle-mode` | `used-only` | `used-only` or `include-idle` |
-| `opencost-resolution` | `1m` | OpenCost query resolution |
+| `opencost-resolution` | `1m` | OpenCost query resolution; ignored by OpenCost v1.116 and newer (see [docs/USAGE.md](docs/USAGE.md#configuration-reference)) |
 | `currency` | `USD` | Display symbol/code only (OpenCost returns plain numbers) |
 | `github-token` | `${{ github.token }}` | Token for the sticky comment |
 
@@ -129,24 +129,24 @@ Full setup, the ArgoCD label how-to, and the verify step are in
 
 ## Accuracy & honesty
 
-The reported figure is an **approximate lower bound**, by design:
+The reported figure is **approximate**, and can be off in both directions:
 
-- OpenCost on-demand **list rates only** — no spot, reserved-instance, or committed-use
-  reconciliation.
-- **Network egress counts as 0** unless OpenCost's egress DaemonSet is enabled.
-- **Leaked/unmounted PVs and some load-balancer cost** may be undercounted (they live in OpenCost
-  *Assets*, not Allocation).
-- Idle/shared cost is a **policy choice** exposed as `idle-mode` (default `used-only`), because bare
-  OpenCost has no `shareNamespaces`/`shareCost` knobs.
+- **Reads high** where you have discounts: OpenCost uses **list rates** and does not reconcile
+  reserved instances, savings plans, or committed-use discounts.
+- **Reads low** on **network egress**, which counts as 0 unless OpenCost's network-costs DaemonSet
+  is enabled.
+- **Reads low** on **unmounted PVs and some load-balancer cost**, which OpenCost does not attribute
+  to the PR's pods.
+- CPU and memory are billed at the **larger of request and usage**, so an over-requested preview
+  environment costs what it reserves.
+- Idle node capacity is a **policy choice** exposed as `idle-mode` (default `used-only`: not counted).
 
 Treat the number as a trustworthy **relative signal and trend**, not invoice reconciliation. This
 honesty is what earns adoption — the details are in
 [docs/SPEC-cost-attribution.md](docs/SPEC-cost-attribution.md).
 
-**Fork PRs:** on `pull_request` from a fork, `GITHUB_TOKEN` is read-only with no secrets, so the
-Action cannot comment. This is a documented limitation in v1; the secure upgrade path is the
-`workflow_run` two-workflow pattern (see [docs/USAGE.md](docs/USAGE.md)). It is **not** solved in v1
-code.
+**Fork PRs:** on `pull_request` from a fork, `GITHUB_TOKEN` is read-only, so the Action cannot
+comment. See [docs/USAGE.md](docs/USAGE.md#step-4-fork-prs) for the setup that works.
 
 ## Roadmap
 
