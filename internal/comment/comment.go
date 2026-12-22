@@ -60,8 +60,9 @@ func (p *Poster) setBaseURL(base string) error {
 	return nil
 }
 
-// Upsert finds the comment whose body contains marker and edits it; if none
-// exists it creates one. It returns the comment's HTML URL.
+// Upsert finds the comment whose body begins with marker and edits it; if none
+// exists it creates one. A comment that only quotes the report is left alone.
+// It returns the comment's HTML URL.
 func (p *Poster) Upsert(ctx context.Context, marker, body string) (string, error) {
 	opt := &github.IssueListCommentsOptions{ListOptions: github.ListOptions{PerPage: 100}}
 	for {
@@ -70,7 +71,7 @@ func (p *Poster) Upsert(ctx context.Context, marker, body string) (string, error
 			return "", fmt.Errorf("list PR comments: %w", err)
 		}
 		for _, c := range comments {
-			if c.GetBody() != "" && strings.Contains(c.GetBody(), marker) {
+			if strings.HasPrefix(c.GetBody(), marker) {
 				edited, _, err := p.gh.Issues.EditComment(ctx, p.owner, p.repo, c.GetID(),
 					&github.IssueComment{Body: github.String(body)})
 				if err != nil {

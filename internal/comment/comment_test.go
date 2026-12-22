@@ -165,3 +165,28 @@ func TestUpsertFindsMarkerOnLaterPage(t *testing.T) {
 		t.Errorf("comment url = %q", url)
 	}
 }
+
+// Someone quoting the report in their own comment must not have it overwritten.
+func TestUpsertIgnoresMarkerInsideAnotherComment(t *testing.T) {
+	var created bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			body, _ := json.Marshal([]map[string]any{{"id": 5, "body": "Why so high?\n" + marker + "\nold"}})
+			_, _ = w.Write(body)
+		case http.MethodPost:
+			created = true
+			_, _ = w.Write([]byte(`{"id":6}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	if _, err := newTestPoster(t, srv.URL).Upsert(context.Background(), marker, marker+"\nnew"); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if !created {
+		t.Error("want a new comment created, the quoting comment left alone")
+	}
+}
