@@ -76,6 +76,10 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("opencost-url %q must be an http or https URL", c.OpenCostURL)
 	}
 
+	if c.IdleMode != "used-only" && c.IdleMode != "include-idle" {
+		return c, fmt.Errorf("idle-mode %q must be used-only or include-idle", c.IdleMode)
+	}
+
 	path := os.Getenv("GITHUB_EVENT_PATH")
 	if path == "" {
 		return c, fmt.Errorf("GITHUB_EVENT_PATH is not set; the Action must run on a pull_request event")

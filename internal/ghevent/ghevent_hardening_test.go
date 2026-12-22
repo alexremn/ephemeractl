@@ -16,6 +16,16 @@ func TestLoadRejectsNonHTTPOpenCostURL(t *testing.T) {
 	}
 }
 
+// A typo must not silently report a different policy than the one asked for.
+func TestLoadRejectsUnknownIdleMode(t *testing.T) {
+	t.Setenv("INPUT_OPENCOST-URL", "http://oc:9003")
+	t.Setenv("INPUT_IDLE-MODE", "include_idle")
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "idle-mode") {
+		t.Fatalf("Load() error = %v, want it to name idle-mode", err)
+	}
+}
+
 func TestLoadRejectsZeroPRNumber(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "event.json")
