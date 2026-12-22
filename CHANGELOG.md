@@ -9,6 +9,8 @@ Released versions are also available as auto-generated notes on the
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-22
+
 ### Security
 - ephemeractl now edits only a comment written by its own token's account. Before,
   anyone who could comment on the PR could post one starting with the hidden
@@ -96,7 +98,8 @@ Released versions are also available as auto-generated notes on the
 - Distroless nonroot runtime image; multi-arch (amd64/arm64) with SLSA build
   provenance and SBOM attestations published on each release.
 
-[Unreleased]: https://github.com/alexremn/ephemeractl/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/alexremn/ephemeractl/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/alexremn/ephemeractl/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/alexremn/ephemeractl/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/alexremn/ephemeractl/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/alexremn/ephemeractl/compare/v1.0.0...v1.0.1
