@@ -33,7 +33,7 @@ updates:
       prefix: build
 
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /test/e2e]
     assignees: [alexremn]
     groups:
       minor-patch:

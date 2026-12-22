@@ -86,7 +86,8 @@ Keep changes small and idiomatic Go. Follow the package boundaries in [docs/ARCH
 We require:
 
 - **Table-driven tests** for each package, with descriptive subtests.
-- **`net/http/httptest` mocks** for the OpenCost and GitHub APIs — no live cluster or live GitHub calls in the test suite.
+- **`net/http/httptest` mocks** for the OpenCost and GitHub APIs in unit tests — `go test ./...` needs no cluster and makes no GitHub calls.
+- The **real OpenCost check** (`test/e2e/run.sh`, below) when you change the OpenCost query or how its response is read.
 - A **golden-file render test** for the markdown output, covering the total, the per-component breakdown, the per-team table, the window + idle line, and the honesty note. Update goldens deliberately (e.g. behind a `-update` flag), and review golden diffs in your PR.
 - **≥80% coverage on `internal/*`.**
 
@@ -96,7 +97,11 @@ Run the suite the way CI does:
 go test -race -cover ./...
 ```
 
-When summing OpenCost allocation cost, note the correctness rule the tests pin down: cost is summed from components — `cpuCost + ramCost + gpuCost + networkCost + loadBalancerCost + sharedCost` plus the sum of `pvs[*].cost` — so the breakdown table always adds up to the total. And OpenCost ignores query parameters it does not know, so a wrong filter silently returns the whole cluster: check any change to the query against a real OpenCost.
+When summing OpenCost allocation cost, note the correctness rule the tests pin down: cost is summed from components — `cpuCost + ramCost + gpuCost + networkCost + loadBalancerCost + sharedCost` plus the sum of `pvs[*].cost` — so the breakdown table always adds up to the total. And OpenCost ignores query parameters it does not know, so a wrong filter silently returns the whole cluster: a stub cannot catch that. CI therefore also runs the Action against a real OpenCost in a throwaway k3s cluster and compares the reported cost with OpenCost's own. It needs only Docker and takes a few minutes:
+
+```bash
+test/e2e/run.sh
+```
 
 ## Commits: Conventional Commits + DCO sign-off
 
